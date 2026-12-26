@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { conflitoKm, pontosKm, statusItem } from '@/lib/calc.ts';
 import { dataBR, kmTxt, reais, TIPOS } from '@/lib/formato.ts';
 import type { ItemServico, Servico, TipoServico } from '@/lib/tipos.ts';
-import { Erro, Folha, Ic, lerInt, lerReais, postar, reaisCampo, Seg, useApp, useEnvio } from './base.tsx';
+import { Erro, Folha, Foto, Ic, lerInt, lerReais, reaisCampo, Seg, useApp, useEnvio } from './base.tsx';
 
 const RAPIDOS: { id: string | null; nome: string; tipo: TipoServico; categoria?: string }[] = [
   { id: 'oleo', nome: 'Óleo e filtro', tipo: 'preventiva' }, { id: 'pastilhas', nome: 'Pastilha', tipo: 'preventiva' },
@@ -76,7 +76,7 @@ export default function Registrar({ original: o, fechar }: { original?: Servico;
         const c = conflitoKm(pontosKm({ ...e, servicos: outros }), data, km);
         if (c && !await confirmar(`Em ${dataBR(c.data)} estava ${kmTxt(c.km)}. Salvar ${kmTxt(km)} em ${dataBR(data)} mesmo assim?`, 'Salvar')) return;
       }
-      if (nova && f.foto) await postar({ acao: 'foto', id: f.foto, dados: nova });
+      if (nova && f.foto) await agir({ acao: 'foto', id: f.foto, dados: nova });
       const servico = {
         id: f.id, data, km, leitura, tipo, valor, pecas: lerReais(f.pecas), mao: lerReais(f.mao), oficina: f.oficina, peca: f.peca, obs: f.obs, foto: f.foto,
         itens: itens.map(i => ({ ...i, mm: i.item_id === 'pastilhas' && i.acao === 'verificou' ? medida : null })),
@@ -140,7 +140,7 @@ export default function Registrar({ original: o, fechar }: { original?: Servico;
         {lerReais(f.valor) == null && (lerReais(f.pecas) || lerReais(f.mao)) ? <button type="button" className="texto-bt" onClick={() => setF(x => ({ ...x, valor: reaisCampo((lerReais(x.pecas) ?? 0) + (lerReais(x.mao) ?? 0)) }))}>Usar a soma no valor total</button> : null}
         <label className="campo"><span>Observação</span><textarea rows={3} value={f.obs} onChange={set('obs')} maxLength={2000} /></label>
         <input ref={arq} type="file" accept="image/*" hidden onChange={ev => { const a = ev.target.files?.[0]; if (a) enviar(async () => { const b = await reduzirFoto(a); setNova(b); setF(x => ({ ...x, foto: crypto.randomUUID() })); }); }} />
-        {f.foto ? <><img className="foto" alt="Foto da nota" src={nova ? `data:image/jpeg;base64,${nova}` : `/api/foto/${f.foto}`} /><button type="button" className="texto-bt" onClick={() => { setNova(null); setF(x => ({ ...x, foto: null })); if (arq.current) arq.current.value = ''; }}>Remover foto</button></>
+        {f.foto ? <><Foto id={f.foto} nova={nova} /><button type="button" className="texto-bt" onClick={() => { setNova(null); setF(x => ({ ...x, foto: null })); if (arq.current) arq.current.value = ''; }}>Remover foto</button></>
           : <button type="button" className="bt sec" onClick={() => arq.current?.click()}>Foto da nota</button>}
       </details>
       <div className="salvar"><Erro t={erro} /><button className="bt" disabled={indo}>{indo ? 'Salvando…' : 'Salvar'}</button></div>

@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { lerFoto } from '@/lib/local.ts';
 import type { Acao } from '@/lib/validar.ts';
 import type { Abastecimento, Estado, Servico } from '@/lib/tipos.ts';
 import type { statusTodos } from '@/lib/calc.ts';
@@ -7,7 +8,7 @@ import type { statusTodos } from '@/lib/calc.ts';
 export type Aba = 'inicio' | 'historico' | 'registrar' | 'gastos' | 'plano';
 export type Ctx = {
   e: Estado; hoje: string; st: ReturnType<typeof statusTodos>;
-  /** Envia ao servidor e atualiza a tela. Lança erro com texto pronto para mostrar. */
+  /** Grava no aparelho e atualiza a tela. Lança erro com texto pronto para mostrar. */
   agir: (a: Acao) => Promise<void>;
   confirmar: (texto: string, sim: string, perigo?: boolean) => Promise<boolean>;
   avisar: (t: string) => void;
@@ -16,13 +17,12 @@ export type Ctx = {
 export const Contexto = createContext<Ctx>(null!);
 export const useApp = () => useContext(Contexto);
 
-export async function postar(a: Acao) {
-  let r: Response;
-  try { r = await fetch('/api/acao', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }); }
-  catch { throw new Error('Sem conexão. Nada foi perdido, toque de novo quando voltar.'); }
-  const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(j?.erro ?? 'Não consegui salvar. Tente de novo.');
-  return j;
+/** Foto guardada no aparelho. */
+export function Foto({ id, nova }: { id: string; nova: string | null }) {
+  const [d, setD] = useState<string | null>(null);
+  useEffect(() => { if (!nova) lerFoto(id).then(setD, () => {}); }, [id, nova]);
+  const b = nova ?? d;
+  return b ? <img className="foto" alt="Foto da nota" src={`data:image/jpeg;base64,${b}`} /> : <p className="fraco menor">Foto não encontrada neste aparelho.</p>;
 }
 
 export function Folha({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
@@ -85,13 +85,37 @@ export const Selo = ({ c, s = '' }: { c: string; s?: string }) => <span classNam
 export const Ic = ({ n, t = 24 }: { n: string; t?: number }) =>
   <svg width={t} height={t} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={D[n]} /></svg>;
 
-/** No iPhone abre a folha de compartilhar (Salvar em Arquivos, WhatsApp). No computador, baixa. */
+/** No iPhone abre a folha de compartilhar (Salvar em Arquivos, WhatsApp). No computador, baixa. Devolve false se a pessoa desistiu. */
 export async function entregar(nome: string, dados: BlobPart, tipo: string) {
   const f = new File([dados], nome, { type: tipo });
   if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) {
-    try { await navigator.share({ files: [f] }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; }
+    try { await navigator.share({ files: [f] }); return true; } catch (e) { if ((e as Error).name === 'AbortError') return false; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(f); a.download = nome; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  return true;
+}
+
+/** Um arquivo JSON com tudo, fotos inclusive. */
+export async function fazerBackup(e: Estado, hoje: string, agir: Ctx['agir']) {
+  const fotos: Record<string, string> = {};
+  for (const s of e.servicos) if (s.foto) { const f = await lerFoto(s.foto); if (f) fotos[s.foto] = f; }
+  const { copias: _, ...d } = e;
+  const ok = await entregar(`garage-99-backup-${hoje}.json`, JSON.stringify({ app: 'garage-99', ...d, ultimoBackup: hoje, fotos }), 'application/json');
+  if (ok) await agir({ acao: 'backupFeito' });
+  return ok;
+}
+
+export async function usarBackup(f: File, agir: Ctx['agir'], confirmar?: Ctx['confirmar']) {
+  let j: any;
+  try { j = JSON.parse(await f.text()); } catch { /* cai no aviso abaixo */ }
+  if (j?.app !== 'garage-99' || !Array.isArray(j.servicos)) throw new Error('Esse arquivo não é um backup do Garage 99.');
+  const n = j.servicos.length + (j.abastecimentos?.length ?? 0);
+  if (confirmar && !await confirmar(`Trocar tudo que está no app pelo backup, com ${n} registros? Antes disso o app guarda uma cópia dos dados de agora.`, 'Restaurar', true)) return false;
+  const { fotos = {}, ...dados } = j;
+  // Fotos primeiro: se faltar espaço, os dados de agora continuam como estão.
+  for (const [id, x] of Object.entries(fotos)) await agir({ acao: 'foto', id, dados: x as string });
+  await agir({ acao: 'restaurar', dados });
+  return true;
 }

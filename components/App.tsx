@@ -1,8 +1,9 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hojeSP, statusTodos } from '@/lib/calc.ts';
+import { gravar, lerEstado } from '@/lib/local.ts';
 import type { Abastecimento, Estado, Servico } from '@/lib/tipos.ts';
-import { Contexto, Folha, Ic, postar, type Aba, type Ctx } from './base.tsx';
+import { Contexto, Folha, Ic, type Aba, type Ctx } from './base.tsx';
 import Ajustes from './Ajustes.tsx';
 import Comeco from './Comeco.tsx';
 import Gastos from './Gastos.tsx';
@@ -16,39 +17,32 @@ import Registrar from './Registrar.tsx';
 type Pergunta = { texto: string; sim: string; perigo?: boolean; ok: (v: boolean) => void };
 const MENU: [Aba, string][] = [['inicio', 'Início'], ['historico', 'Histórico'], ['registrar', 'Registrar'], ['gastos', 'Gastos'], ['plano', 'Revisões']];
 
-export default function App({ inicial, hojeInicial, abrirKm }: { inicial: Estado; hojeInicial: string; abrirKm: boolean }) {
-  const [e, setE] = useState(inicial), [hoje, setHoje] = useState(hojeInicial);
+export default function App({ inicial }: { inicial: Estado }) {
+  const [e, setE] = useState(inicial), [hoje, setHoje] = useState(() => hojeSP());
   const [aba, setAba] = useState<Aba>('inicio');
-  const [km, setKm] = useState(abrirKm), [ajustes, setAjustes] = useState(false);
+  const [km, setKm] = useState(false), [ajustes, setAjustes] = useState(false);
   const [editando, setEditando] = useState<Servico | null>(null);
   const [ab, setAb] = useState<Abastecimento | 'novo' | null>(null);
   const [perg, setPerg] = useState<Pergunta | null>(null), [toast, setToast] = useState('');
   const relogio = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const visto = useRef(0);
 
   const ir = useCallback((a: Aba) => { setAba(a); scrollTo(0, 0); }, []);
-  const agir = useCallback<Ctx['agir']>(async a => { const n = await postar(a); if (n?.itens) setE(n); }, []);
+  const agir = useCallback<Ctx['agir']>(async a => { setE(await gravar(a)); }, []);
   const confirmar = useCallback<Ctx['confirmar']>((texto, sim, perigo) => new Promise(ok => setPerg({ texto, sim, perigo, ok })), []);
   const avisar = useCallback((t: string) => { clearTimeout(relogio.current); setToast(t); relogio.current = setTimeout(() => setToast(''), 3500); }, []);
 
   useEffect(() => {
-    if (abrirKm) history.replaceState(null, '', '/');
-    navigator.serviceWorker?.register('/sw.js').catch(() => {});
-    const msg = (ev: MessageEvent) => { if (ev.data?.abrir) { if (String(ev.data.abrir).includes('tela=km')) setKm(true); else ir('inicio'); } };
-    navigator.serviceWorker?.addEventListener('message', msg);
-    visto.current = Date.now();
+    navigator.storage?.persist?.().catch(() => {}); // pede para o aparelho não limpar os dados
+    navigator.serviceWorker?.register('/sw.js').then(() => navigator.serviceWorker.ready).then(async () => {
+      const c = await caches.open('garage-99');
+      const usados = performance.getEntriesByType('resource').map(r => r.name).filter(n => n.startsWith(location.origin));
+      await Promise.allSettled(['/', '/carro.svg', ...new Set(usados)].map(u => c.add(u)));
+    }).catch(() => {});
     // O iPhone deixa o app aberto por dias: ao voltar, atualiza a data e os dados.
-    const voltar = async () => {
-      if (document.visibilityState !== 'visible') return;
-      setHoje(hojeSP());
-      if (Date.now() - visto.current < 60_000) return;
-      visto.current = Date.now();
-      const r = await fetch('/api/estado').catch(() => null);
-      if (r?.ok) setE(await r.json());
-    };
+    const voltar = () => { if (document.visibilityState === 'visible') { setHoje(hojeSP()); lerEstado().then(setE, () => {}); } };
     document.addEventListener('visibilitychange', voltar);
-    return () => { document.removeEventListener('visibilitychange', voltar); navigator.serviceWorker?.removeEventListener('message', msg); };
-  }, [abrirKm, ir]);
+    return () => document.removeEventListener('visibilitychange', voltar);
+  }, []);
 
   const st = useMemo(() => statusTodos(e, hoje), [e, hoje]);
   const ctx = useMemo<Ctx>(() => ({ e, hoje, st, agir, confirmar, avisar, ir, editar: setEditando, abastecer: a => setAb(a ?? 'novo'), abrirKm: () => setKm(true), abrirAjustes: () => setAjustes(true) }), [e, hoje, st, agir, confirmar, avisar, ir]);

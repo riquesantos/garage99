@@ -26,5 +26,5 @@ export type Abastecimento = {
 export type Carro = { versao: string; cambio: string; configurado: boolean };
 export type Estado = {
   carro: Carro; itens: Item[]; leituras: Leitura[]; servicos: Servico[];
-  postos: Posto[]; abastecimentos: Abastecimento[]; copias: { id: string; registros: number }[]; chavePush: string;
+  postos: Posto[]; abastecimentos: Abastecimento[]; ultimoBackup: string | null; copias: string[];
 };

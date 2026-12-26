@@ -31,7 +31,6 @@
   },
   "include": [
     "next-env.d.ts",
-    "web-push.d.ts",
     "app/**/*.ts",
     "app/**/*.tsx",
     "components/**/*.tsx",

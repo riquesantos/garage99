@@ -1,10 +1,12 @@
 'use client';
 import { diasEntre, faixa, naFaixa, total } from '@/lib/calc.ts';
 import { dataBR, prazo, reais, SITUACOES } from '@/lib/formato.ts';
-import { Ic, Selo, useApp } from './base.tsx';
+import { Erro, fazerBackup, Ic, Selo, useApp, useEnvio } from './base.tsx';
 
 export default function Inicio() {
-  const { e, hoje, st, abastecer, abrirKm, abrirAjustes, ir } = useApp();
+  const { e, hoje, st, abastecer, abrirKm, abrirAjustes, ir, agir, avisar } = useApp();
+  const { indo, erro, enviar } = useEnvio();
+  const qtd = e.servicos.length + e.abastecimentos.length, semBackup = e.ultimoBackup ? diasEntre(e.ultimoBackup, hoje) >= 30 : qtd >= 3;
   const { km, lista } = st;
   const atencao = lista.filter(s => s.situacao === 'vencido' || s.situacao === 'proximo' || (s.situacao === 'sem_historico' && s.item.critico));
   const sem = lista.filter(s => s.situacao === 'sem_historico' && !s.item.critico).length;
@@ -23,6 +25,9 @@ export default function Inicio() {
         </div>
       </section>
       <button className="abasteci" onClick={() => abastecer()}><Ic n="bomba" t={26} />Abasteci</button>
+      {semBackup && qtd > 0 && <section className="cartao"><h2>Salve um backup</h2>
+        <p className="fraco menor">{e.ultimoBackup ? `O último foi em ${dataBR(e.ultimoBackup)}.` : 'Seus dados estão só neste iPhone.'} Escolha Salvar em Arquivos para guardar no iCloud.</p><Erro t={erro} />
+        <div className="bts" style={{ marginTop: 12 }}><button className="bt sec" disabled={indo} onClick={() => enviar(async () => { if (await fazerBackup(e, hoje, agir)) avisar('Backup salvo'); })}>Salvar backup</button></div></section>}
       <h2 className="secao">Precisa de atenção</h2>
       <div className="lista">
         {atencao.map(s => <button className="linha" key={s.item.id} onClick={() => ir('plano')}>
