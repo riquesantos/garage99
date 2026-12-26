@@ -17,7 +17,14 @@ export type Servico = {
   oficina: string; peca: string; obs: string; foto: string | null;
   criado_em: string; itens: ItemServico[];
 };
+export type Posto = { id: string; nome: string; rua: string; lat: number | null; lng: number | null };
+export type Combustivel = 'comum' | 'aditivada' | 'premium';
+export type Abastecimento = {
+  id: string; data: string; valor: number; litros: number | null; combustivel: Combustivel;
+  km: number | null; leitura: boolean; posto_id: string | null; criado_em: string;
+};
 export type Carro = { versao: string; cambio: string; configurado: boolean };
 export type Estado = {
-  carro: Carro; itens: Item[]; leituras: Leitura[]; servicos: Servico[]; chavePush: string;
+  carro: Carro; itens: Item[]; leituras: Leitura[]; servicos: Servico[];
+  postos: Posto[]; abastecimentos: Abastecimento[]; copias: { id: string; registros: number }[]; chavePush: string;
 };

@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { conflitoKm, pontosKm, statusItem } from '@/lib/calc.ts';
 import { dataBR, kmTxt, reais, TIPOS } from '@/lib/formato.ts';
 import type { ItemServico, Servico, TipoServico } from '@/lib/tipos.ts';
-import { Erro, Folha, lerInt, lerReais, postar, reaisCampo, Seg, useApp, useEnvio } from './base.tsx';
+import { Erro, Folha, Ic, lerInt, lerReais, postar, reaisCampo, Seg, useApp, useEnvio } from './base.tsx';
 
 const RAPIDOS: { id: string | null; nome: string; tipo: TipoServico; categoria?: string }[] = [
   { id: 'oleo', nome: 'Óleo e filtro', tipo: 'preventiva' }, { id: 'pastilhas', nome: 'Pastilha', tipo: 'preventiva' },
@@ -73,7 +73,7 @@ export default function Registrar({ original: o, fechar }: { original?: Servico;
       const mudouKm = o ? km !== o.km : f.km != null && km !== st.km.ultimo;
       const leitura = km != null && (mudouKm || (o?.leitura ?? false));
       if (km != null && (mudouKm || (o && data !== o.data))) {
-        const c = conflitoKm(pontosKm(e.leituras, outros), data, km);
+        const c = conflitoKm(pontosKm({ ...e, servicos: outros }), data, km);
         if (c && !await confirmar(`Em ${dataBR(c.data)} estava ${kmTxt(c.km)}. Salvar ${kmTxt(km)} em ${dataBR(data)} mesmo assim?`, 'Salvar')) return;
       }
       if (nova && f.foto) await postar({ acao: 'foto', id: f.foto, dados: nova });
@@ -114,9 +114,9 @@ export default function Registrar({ original: o, fechar }: { original?: Servico;
     <form onSubmit={ev => { ev.preventDefault(); salvar(); }}>
       <p className="rotulo">O que foi feito? Pode marcar mais de um.</p>
       <div className="atalhos">
-        {rapidos.map(r => <button type="button" className="atalho" key={r.nome} aria-pressed={itens.some(i => mesmo({ item_id: r.id, nome: r.nome }, i))} onClick={() => alternar(r.id, r.nome, r.categoria)}>{r.nome}</button>)}
-        {extras.map(i => <button type="button" className="atalho" key={i.item_id ?? i.nome} aria-pressed onClick={() => alternar(i.item_id, i.nome)}>{i.nome}</button>)}
-        <button type="button" className="atalho" onClick={() => setOutro(true)}>Outro</button>
+        {rapidos.map(r => <button type="button" className="atalho" key={r.nome} aria-pressed={itens.some(i => mesmo({ item_id: r.id, nome: r.nome }, i))} onClick={() => alternar(r.id, r.nome, r.categoria)}><Ic n={plano(r.id)?.categoria ?? r.categoria ?? 'Outros'} t={22} />{r.nome}</button>)}
+        {extras.map(i => <button type="button" className="atalho" key={i.item_id ?? i.nome} aria-pressed onClick={() => alternar(i.item_id, i.nome)}><Ic n="Outros" t={22} />{i.nome}</button>)}
+        <button type="button" className="atalho" onClick={() => setOutro(true)}><Ic n="mais" t={22} />Outro</button>
       </div>
       {itens.filter(i => { const p = plano(i.item_id); return p && p.acao !== 'fazer'; }).map(i =>
         <div className="campo" key={i.item_id}><span>{i.nome}</span>

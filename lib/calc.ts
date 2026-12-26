@@ -1,4 +1,4 @@
-import type { Estado, Item, Leitura, Servico } from './tipos.ts';
+import type { Abastecimento, Estado, Item, Leitura, Posto, Servico } from './tipos.ts';
 import { PASTILHA_MIN_MM } from './plano.ts';
 
 /* ---------- datas (sempre texto AAAA-MM-DD, sem fuso) ---------- */
@@ -17,9 +17,10 @@ export function somarMeses(s: string, n: number) {
 
 /* ---------- quilometragem ---------- */
 type Ponto = Pick<Leitura, 'data' | 'km' | 'criado_em'>;
-export function pontosKm(leituras: Leitura[], servicos: Servico[]): Ponto[] {
-  const p: Ponto[] = [...leituras];
-  for (const s of servicos) if (s.leitura && s.km != null) p.push({ data: s.data, km: s.km, criado_em: s.criado_em });
+export type ComKm = Pick<Estado, 'leituras' | 'servicos'> & { abastecimentos?: Abastecimento[] };
+export function pontosKm(e: ComKm): Ponto[] {
+  const p: Ponto[] = [...e.leituras];
+  for (const s of [...e.servicos, ...(e.abastecimentos ?? [])]) if (s.leitura && s.km != null) p.push({ data: s.data, km: s.km, criado_em: s.criado_em });
   return p.sort((a, b) => a.data.localeCompare(b.data) || a.criado_em.localeCompare(b.criado_em));
 }
 export type Km = { ultimo: number | null; data: string | null; atual: number | null; estimado: boolean; porDia: number | null };
@@ -79,8 +80,8 @@ const PESO: Record<Situacao, number> = { vencido: 0, proximo: 1, sem_historico: 
 /** Dias aproximados até vencer, para comparar km com tempo. */
 const urgencia = (s: Status, porDia: number | null) =>
   Math.min(s.faltaDias ?? Infinity, s.faltaKm != null ? s.faltaKm / (porDia || 33) : Infinity, s.mmBaixo ? -9999 : Infinity);
-export function statusTodos(e: Pick<Estado, 'itens' | 'servicos' | 'leituras'>, hoje: string) {
-  const km = kmAtual(pontosKm(e.leituras, e.servicos), hoje);
+export function statusTodos(e: ComKm & Pick<Estado, 'itens'>, hoje: string) {
+  const km = kmAtual(pontosKm(e), hoje);
   const lista = e.itens.filter(i => i.ativo).map(i => statusItem(i, e.servicos, km.atual, hoje));
   lista.sort((a, b) => {
     const ca = a.item.critico && a.situacao !== 'em_dia' ? 0 : 1, cb = b.item.critico && b.situacao !== 'em_dia' ? 0 : 1;
@@ -112,19 +113,19 @@ export function mover(p: Periodo, ref: string, n: number) {
 export const faixaAnterior = (f: Faixa): Faixa => {
   const ate = somarDias(f.de, -1); return { de: somarDias(ate, -diasEntre(f.de, f.ate)), ate };
 };
-export const naFaixa = (s: Servico[], f: Faixa) => s.filter(x => x.data >= f.de && x.data <= f.ate);
-export const total = (s: Servico[]) => s.reduce((t, x) => t + x.valor, 0);
+export const naFaixa = <T extends { data: string }>(s: T[], f: Faixa) => s.filter(x => x.data >= f.de && x.data <= f.ate);
+export const total = (s: { valor: number }[]) => s.reduce((t, x) => t + x.valor, 0);
 /** Serviço com itens de categorias diferentes tem um valor só, então vai para "Vários itens". */
 export function categoriaDe(s: Servico) {
   const c = new Set(s.itens.map(i => i.categoria));
   return c.size === 1 ? [...c][0] : c.size ? 'Vários itens' : 'Outros';
 }
-export function agrupar(s: Servico[], chave: (x: Servico) => string) {
+export function agrupar<T extends { valor: number }>(s: T[], chave: (x: T) => string) {
   const m = new Map<string, number>();
   for (const x of s) if (x.valor) m.set(chave(x), (m.get(chave(x)) ?? 0) + x.valor);
   return [...m].map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
 }
-export function ultimosMeses(s: Servico[], hoje: string, n = 12) {
+export function ultimosMeses(s: { data: string; valor: number }[], hoje: string, n = 12) {
   const base = faixa('mes', hoje).de;
   return Array.from({ length: n }, (_, i) => {
     const mes = somarMeses(base, i - n + 1);
@@ -132,11 +133,32 @@ export function ultimosMeses(s: Servico[], hoje: string, n = 12) {
   });
 }
 /** Centavos por km. Só com pelo menos 500 km e 30 dias entre a primeira e a última leitura. */
-export function custoPorKm(e: Pick<Estado, 'servicos' | 'leituras'>) {
-  const p = pontosKm(e.leituras, e.servicos);
+export function custoPorKm(e: ComKm) {
+  const p = pontosKm(e);
   if (p.length < 2) return null;
   const a = p[0], b = p.at(-1)!;
   const km = b.km - a.km;
   if (km < 500 || diasEntre(a.data, b.data) < 30) return null;
-  return { valor: total(naFaixa(e.servicos, { de: a.data, ate: b.data })) / km, km, desde: a.data };
+  return { valor: total(naFaixa([...e.servicos, ...(e.abastecimentos ?? [])], { de: a.data, ate: b.data })) / km, km, desde: a.data };
+}
+
+/* ---------- gasolina e postos ---------- */
+/** Distância em metros. */
+export function distancia(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(x));
+}
+export type Ranking = { posto: Posto | null; vezes: number; valor: number; porLitro: number | null; ultima: string };
+/** Postos do que mais recebeu dinheiro ao que menos recebeu. */
+export function rankingPostos(abs: Abastecimento[], postos: Posto[]): Ranking[] {
+  const m = new Map<string | null, Abastecimento[]>();
+  for (const a of abs) m.set(a.posto_id, [...(m.get(a.posto_id) ?? []), a]);
+  return [...m].map(([id, l]) => {
+    const com = l.filter(a => a.litros);
+    return {
+      posto: postos.find(p => p.id === id) ?? null, vezes: l.length, valor: total(l),
+      porLitro: com.length ? total(com) / com.reduce((t, a) => t + a.litros!, 0) : null,
+      ultima: l.reduce((u, a) => a.data > u ? a.data : u, ''),
+    };
+  }).sort((a, b) => Number(!a.posto) - Number(!b.posto) || b.valor - a.valor || b.vezes - a.vezes);
 }

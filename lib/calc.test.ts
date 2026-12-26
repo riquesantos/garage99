@@ -52,7 +52,7 @@ test('serviço com vários itens conta o valor uma vez', () => {
 });
 test('registro retroativo não baixa o km nem substitui troca recente', () => {
   const s = [serv('2026-12-01', 205000, [['oleo', 'trocou']]), serv('2026-03-01', 198000, [['oleo', 'trocou']])];
-  const p = c.pontosKm([], s);
+  const p = c.pontosKm({ leituras: [], servicos: s });
   assert.equal(c.kmAtual(p, '2026-12-01').ultimo, 205000);
   assert.equal(c.statusItem(item('oleo'), s, 205000, HOJE).ultima?.data, '2026-12-01');
   assert.equal(c.conflitoKm(p, '2026-06-01', 200000), null);
@@ -60,7 +60,7 @@ test('registro retroativo não baixa o km nem substitui troca recente', () => {
   assert.equal(c.conflitoKm(p, '2026-06-01', 207000)?.km, 205000);
 });
 test('estima km pela média e ignora km não conferido', () => {
-  const p = c.pontosKm([leit('2026-11-26', 200000), leit('2026-12-16', 200600)], [serv('2026-12-20', 200600, [['oleo', 'trocou']], 0, { leitura: false })]);
+  const p = c.pontosKm({ leituras: [leit('2026-11-26', 200000), leit('2026-12-16', 200600)], servicos: [serv('2026-12-20', 200600, [['oleo', 'trocou']], 0, { leitura: false })] });
   const k = c.kmAtual(p, HOJE);
   assert.deepEqual([k.ultimo, k.atual, k.estimado], [200600, 200900, true]);
 });
@@ -81,4 +81,19 @@ test('datas: fim de mês, bissexto e fuso de São Paulo', () => {
 test('custo por km só com dados suficientes', () => {
   assert.equal(c.custoPorKm({ servicos: [], leituras: [leit('2026-12-01', 1000), leit('2026-12-20', 3000)] }), null);
   assert.equal(c.custoPorKm({ servicos: [serv('2026-11-15', null, [], 100000)], leituras: [leit('2026-11-01', 1000), leit('2026-12-20', 3000)] })?.valor, 50);
+});
+
+const ab = (data: string, valor: number, posto_id: string | null, litros: number | null = null, km: number | null = null) =>
+  ({ id: String(++n), data, valor, litros, combustivel: 'comum' as const, km, leitura: km != null, posto_id, criado_em: '2026-01-01T00:00:00Z' });
+test('principais postos: soma, preço por litro e sem posto por último', () => {
+  const p = [{ id: 'a', nome: 'A', rua: '', lat: null, lng: null }, { id: 'b', nome: 'B', rua: '', lat: null, lng: null }];
+  const r = c.rankingPostos([ab('2026-12-01', 10000, 'a', 20), ab('2026-12-05', 5000, 'a'), ab('2026-12-02', 12000, 'b', 20), ab('2026-12-03', 90000, null)], p);
+  assert.deepEqual(r.map(x => [x.posto?.id ?? null, x.vezes, x.valor, x.porLitro, x.ultima]), [['a', 2, 15000, 500, '2026-12-05'], ['b', 1, 12000, 600, '2026-12-02'], [null, 1, 90000, null, '2026-12-03']]);
+});
+test('km informado no posto atualiza o km do carro', () => {
+  const p = c.pontosKm({ leituras: [leit('2026-12-01', 1000)], servicos: [], abastecimentos: [ab('2026-12-26', 100, null, null, 1500), ab('2026-12-26', 100, null)] });
+  assert.equal(c.kmAtual(p, HOJE).atual, 1500);
+});
+test('distância entre dois pontos', () => {
+  assert.ok(Math.abs(c.distancia({ lat: -23.5321964, lng: -46.7936745 }, { lat: -23.5322509, lng: -46.7939963 }) - 33) < 2);
 });

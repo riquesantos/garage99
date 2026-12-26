@@ -24,6 +24,11 @@ create table if not exists servico_itens (
   nome text not null, categoria text not null, acao text not null, mm real, primary key (servico_id, pos));
 create table if not exists fotos (id uuid primary key, dados bytea not null, criado_em timestamptz not null default now());
 create table if not exists aparelhos (endpoint text primary key, chaves jsonb not null);
+create table if not exists postos (id text primary key, nome text not null, rua text not null default '', lat double precision, lng double precision);
+create table if not exists abastecimentos (
+  id uuid primary key, data date not null, valor int not null, litros real, combustivel text not null,
+  km int, leitura boolean not null default false, posto_id text references postos(id) on delete set null, criado_em timestamptz not null default now());
+create table if not exists copias (id text primary key, criado_em timestamptz not null default now(), registros int not null, dados jsonb not null);
 create table if not exists avisos (chave text primary key, enviado_em timestamptz not null default now());
 `;
 
@@ -85,12 +90,25 @@ export async function configFixa<T>(chave: string, criar: () => T): Promise<T> {
   return (await lerConfig<T>(chave))!;
 }
 export async function lerDados(): Promise<Omit<Estado, 'chavePush'>> {
-  const [carro, itens, leituras, servicos] = await Promise.all([
+  const [carro, itens, leituras, servicos, postos, abastecimentos, copias] = await Promise.all([
     lerConfig<Carro>('carro'),
     q('select * from itens order by ordem, nome'),
     q('select * from leituras order by data, criado_em'),
     q(`select s.*, coalesce((select json_agg(json_build_object('item_id',i.item_id,'nome',i.nome,'categoria',i.categoria,'acao',i.acao,'mm',i.mm) order by i.pos)
        from servico_itens i where i.servico_id=s.id), '[]') as itens from servicos s order by s.data desc, s.criado_em desc`),
+    q('select * from postos order by nome'),
+    q('select * from abastecimentos order by data desc, criado_em desc'),
+    q('select id, registros from copias order by criado_em desc'),
   ]);
-  return JSON.parse(JSON.stringify({ carro: carro ?? { versao: '', cambio: '', configurado: false }, itens, leituras, servicos }));
+  return JSON.parse(JSON.stringify({ carro: carro ?? { versao: '', cambio: '', configurado: false }, itens, leituras, servicos, postos, abastecimentos, copias }));
+}
+
+/** Guarda uma cópia de tudo antes de mexer: uma por dia, e outra antes de cada restauração. */
+export async function guardarCopia(id: string) {
+  if ((await q('select 1 from copias where id=$1', [id])).length) return;
+  const { copias: _, ...d } = await lerDados();
+  const registros = d.servicos.length + d.abastecimentos.length;
+  if (!registros && !d.leituras.length) return;
+  await q('insert into copias (id,registros,dados) values ($1,$2,$3) on conflict do nothing', [id, registros, JSON.stringify({ app: 'garage-99', ...d })]);
+  await q(`delete from copias where criado_em < now() - interval '90 days'`);
 }

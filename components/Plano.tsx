@@ -4,7 +4,7 @@ import type { Status } from '@/lib/calc.ts';
 import { dataBR, kmTxt, prazo, SITUACOES } from '@/lib/formato.ts';
 import { CATEGORIAS } from '@/lib/plano.ts';
 import type { AcaoItem, Item } from '@/lib/tipos.ts';
-import { Erro, Folha, lerInt, useApp, useEnvio } from './base.tsx';
+import { Erro, Folha, Selo, lerInt, useApp, useEnvio } from './base.tsx';
 
 export default function Plano() {
   const { e, st } = useApp();
@@ -12,11 +12,11 @@ export default function Plano() {
   const off = e.itens.filter(i => !i.ativo);
   return (
     <main className="tela">
-      <div className="topo"><h1>Plano</h1><button className="texto-bt" onClick={() => setEd('novo')}>Novo item</button></div>
-      <p className="fraco menor" style={{ marginBottom: 12 }}>Toque em um item para informar a última troca ou mudar o intervalo.</p>
+      <div className="topo"><h1>Revisões</h1><button className="texto-bt" onClick={() => setEd('novo')}>Novo item</button></div>
+      <p className="fraco menor" style={{ marginBottom: 12 }}>Quando trocar ou verificar cada peça do Civic. Toque em uma para informar a última troca ou mudar o prazo.</p>
       <div className="lista">{st.lista.map(s => <button className="linha" key={s.item.id} onClick={() => setEd(s.item)}>
-        <div><b>{s.item.nome}</b>
-          {s.ultima && <span className="fraco menor" style={{ display: 'block' }}>Última: {dataBR(s.ultima.data)}{s.ultima.km != null && `, ${kmTxt(s.ultima.km)}`}</span>}
+        <Selo c={s.item.categoria} s={s.situacao} /><div><b>{s.item.nome}</b>
+          {s.ultima && <span className="fraco menor" style={{ display: 'block' }}>Última: {dataBR(s.ultima.data)}</span>}
           <span className="fraco menor">{s.situacao === "sem_historico" || s.mmBaixo ? prazo(s) : `Próxima: ${proxima(s)}`}</span></div>
         <span className={`sit ${s.situacao}`}>{SITUACOES[s.situacao]}</span></button>)}</div>
       {off.length > 0 && <><h2 className="secao">Desativados</h2><div className="lista">{off.map(i => <button className="linha fraco" key={i.id} onClick={() => setEd(i)}>{i.nome}</button>)}</div></>}
@@ -45,7 +45,7 @@ function Editar({ item, fechar }: { item: Item | null; fechar: () => void }) {
       const base = { ativo, critico: item?.critico ?? false, ordem: item?.ordem ?? Math.max(...e.itens.map(i => i.ordem)) + 1, base_data: null, base_km: null };
       await agir({ acao: 'item', item: { id, nome: nome.trim(), acao, categoria: cat, km: k, meses: m, ...base } });
       if ((item?.base_data ?? '') !== bd || (item?.base_km ?? null) !== b) await agir({ acao: 'bases', bases: [{ item_id: id, data: bd || null, km: b }] });
-      avisar('Plano atualizado'); fechar();
+      avisar('Item atualizado'); fechar();
     });
   };
   return (

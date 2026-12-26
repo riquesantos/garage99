@@ -1,9 +1,9 @@
 import type { z } from 'zod';
-import { inserirItem, transacao, q, type Cx } from '@/lib/db.ts';
+import { hojeSP } from '@/lib/calc.ts';
+import { guardarCopia, inserirItem, transacao, q, type Cx } from '@/lib/db.ts';
 import { lerEstado } from '@/lib/estado.ts';
 import { enviar } from '@/lib/push.ts';
-import { logado, sair } from '@/lib/sessao.ts';
-import { zAcao, zServico } from '@/lib/validar.ts';
+import { zAbast, zAcao, zDados, zPosto, zServico } from '@/lib/validar.ts';
 
 const erro = (m: string, status = 400) => Response.json({ erro: m }, { status });
 
@@ -18,16 +18,37 @@ async function gravarServico(c: Cx, s: z.output<typeof zServico>, criado?: strin
   for (const [n, i] of s.itens.entries())
     await c.query('insert into servico_itens values ($1,$2,(select id from itens where id=$3),$4,$5,$6,$7)', [s.id, n, i.item_id, i.nome, i.categoria, i.acao, i.mm]);
 }
+const gravarPosto = (c: Cx, p: z.output<typeof zPosto>) => c.query(
+  'insert into postos (id,nome,rua,lat,lng) values ($1,$2,$3,$4,$5) on conflict (id) do update set nome=$2, rua=$3', [p.id, p.nome, p.rua, p.lat, p.lng]);
+const gravarAbast = (c: Cx, a: z.output<typeof zAbast>, criado?: string) => c.query(
+  `insert into abastecimentos (id,data,valor,litros,combustivel,km,leitura,posto_id,criado_em)
+   values ($1,$2,$3,$4,$5,$6,$7,(select id from postos where id=$8),coalesce($9::timestamptz,now()))
+   on conflict (id) do update set data=$2,valor=$3,litros=$4,combustivel=$5,km=$6,leitura=$7,posto_id=excluded.posto_id`,
+  [a.id, a.data, a.valor, a.litros, a.combustivel, a.km, a.leitura, a.posto_id, criado ?? null]);
+
+async function restaurar(d: z.output<typeof zDados>) {
+  await guardarCopia(new Date().toISOString());
+  await transacao(async c => {
+    // As fotos ficam: a cópia diária não leva fotos, só aponta para elas.
+    await c.query('truncate servico_itens, servicos, leituras, itens, avisos, abastecimentos, postos');
+    for (const i of d.itens) await inserirItem(c, i);
+    for (const l of d.leituras) await c.query('insert into leituras values ($1,$2,$3,$4)', [l.id, l.data, l.km, l.criado_em]);
+    for (const s of d.servicos) await gravarServico(c, s, s.criado_em);
+    for (const p of d.postos) await gravarPosto(c, p);
+    for (const a of d.abastecimentos) await gravarAbast(c, a, a.criado_em);
+    await c.query(`insert into config values ('carro',$1) on conflict (chave) do update set valor=$1`, [JSON.stringify(d.carro)]);
+  });
+}
 const limparFotos = (c: Cx) =>
-  c.query(`delete from fotos f where criado_em < now() - interval '1 day' and not exists (select 1 from servicos s where s.foto=f.id)`);
+  c.query(`delete from fotos f where criado_em < now() - interval '90 days' and not exists (select 1 from servicos s where s.foto=f.id)`);
 
 export async function POST(req: Request) {
   if (!req.headers.get('content-type')?.includes('json')) return erro('Pedido inválido.', 415);
   try {
-    if (!await logado()) return erro('Sua sessão acabou. Entre de novo.', 401);
     const p = zAcao.safeParse(await req.json().catch(() => null));
     if (!p.success) return erro(`Dado inválido: ${p.error.issues[0]?.path.join(' › ') || 'formato'}`);
     const a = p.data;
+    if (!['foto', 'aparelho', 'testarAviso'].includes(a.acao)) await guardarCopia(hojeSP());
     switch (a.acao) {
       case 'servico':
         await transacao(async c => {
@@ -54,17 +75,17 @@ export async function POST(req: Request) {
         const n = await enviar({ titulo: 'Garage 99', texto: 'Os lembretes estão funcionando.', url: '/' });
         return n ? Response.json({ ok: true }) : erro('O aviso não chegou. Ative os lembretes de novo neste aparelho.', 502);
       }
-      case 'sair': await sair(); return Response.json({ ok: true });
-      case 'restaurar':
-        await transacao(async c => {
-          const d = a.dados;
-          await c.query('truncate servico_itens, servicos, leituras, itens, fotos, avisos');
-          for (const i of d.itens) await inserirItem(c, i);
-          for (const l of d.leituras) await c.query('insert into leituras values ($1,$2,$3,$4)', [l.id, l.data, l.km, l.criado_em]);
-          for (const s of d.servicos) await gravarServico(c, s, s.criado_em);
-          await c.query(`insert into config values ('carro',$1) on conflict (chave) do update set valor=$1`, [JSON.stringify(d.carro)]);
-        });
+      case 'abastecer':
+        await transacao(async c => { if (a.posto) await gravarPosto(c, a.posto); await gravarAbast(c, a.abastecimento); });
         break;
+      case 'excluirAbastecimento': await q('delete from abastecimentos where id=$1', [a.id]); break;
+      case 'restaurarCopia': {
+        const [k] = await q<{ dados: unknown }>('select dados from copias where id=$1', [a.id]);
+        if (!k) return erro('Essa cópia não existe mais.', 404);
+        await restaurar(zDados.parse(k.dados));
+        break;
+      }
+      case 'restaurar': await restaurar(a.dados); break;
     }
     return Response.json(await lerEstado());
   } catch (e) {

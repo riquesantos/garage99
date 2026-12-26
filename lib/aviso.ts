@@ -2,7 +2,7 @@ import type { Estado } from './tipos.ts';
 import { diasEntre, statusTodos } from './calc.ts';
 
 /** Decide o que avisar hoje. `enviados`: chave -> data do último envio. */
-export function montarAviso(e: Pick<Estado, 'itens' | 'servicos' | 'leituras'>, enviados: Map<string, string>, hoje: string) {
+export function montarAviso(e: Pick<Estado, 'itens' | 'servicos' | 'leituras' | 'abastecimentos'>, enviados: Map<string, string>, hoje: string) {
   const { km, lista } = statusTodos(e, hoje);
   const passou = (chave: string, dias: number) => { const u = enviados.get(chave); return !u || diasEntre(u, hoje) >= dias; };
   const itens = lista.filter(s => (s.situacao === 'vencido' || s.situacao === 'proximo') && passou(`${s.item.id}:${s.situacao}`, 7));

@@ -4,7 +4,7 @@ import { montarAviso } from './aviso.ts';
 import { PLANO } from './plano.ts';
 
 const itens = PLANO.map(i => i.id === 'oleo' ? { ...i, base_data: '2026-01-01', base_km: 1000 } : i);
-const e = { itens, servicos: [], leituras: [{ id: '1', data: '2026-12-20', km: 9000, criado_em: '' }] };
+const e = { abastecimentos: [], itens, servicos: [], leituras: [{ id: '1', data: '2026-12-20', km: 9000, criado_em: '' }] };
 test('avisa vencido uma vez por semana', () => {
   assert.match(montarAviso(e, new Map(), '2026-12-26')!.texto, /Vencido: Óleo/);
   assert.equal(montarAviso(e, new Map([['oleo:vencido', '2026-12-20']]), '2026-12-26'), null);

@@ -1,9 +1,8 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont } from 'pdf-lib';
-import { agrupar, categoriaDe, total, type Faixa } from './calc.ts';
-import { dataBR, nomeServico, reais, TIPOS } from './formato.ts';
-import type { Servico } from './tipos.ts';
+import { agrupar, total, type Faixa, type Ranking } from './calc.ts';
+import { dataBR, reais, type Lancamento } from './formato.ts';
 
-export async function gerarPdf(s: Servico[], f: Faixa, antes: number, hoje: string) {
+export async function gerarPdf(s: Lancamento[], postos: Ranking[], f: Faixa, antes: number, hoje: string) {
   const doc = await PDFDocument.create();
   doc.setTitle('Garage 99 - Relatório de gastos'); doc.setLanguage('pt-BR');
   const fn = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -23,15 +22,23 @@ export async function gerarPdf(s: Servico[], f: Faixa, antes: number, hoje: stri
   txt(`Gastos do Civic 1999 de ${dataBR(f.de)} a ${dataBR(f.ate)}`, 45, 11, fn, cinza); y -= 36;
   txt(reais(total(s)), 45, 24, fb); y -= 16;
   txt(`Período anterior: ${reais(antes)}`, 45, 10, fn, cinza); y -= 30;
-  for (const [t, g] of [['Por tipo', agrupar(s, x => TIPOS[x.tipo])], ['Por categoria', agrupar(s, categoriaDe)]] as const) {
+  for (const [t, g] of [['Por tipo', agrupar(s, x => x.tipo)], ['Por categoria', agrupar(s, x => x.categoria)]] as const) {
     if (!g.length) continue;
     novo(40); txt(t, 45, 12, fb); y -= 18;
     for (const x of g) { novo(16); txt(x.nome, 45); dir(reais(x.valor), 300); y -= 16; }
     y -= 12;
   }
+  if (postos.length) {
+    novo(50); txt('Principais postos', 45, 12, fb); y -= 18;
+    for (const r of postos.slice(0, 10)) {
+      novo(28); txt(quebrar(r.posto ? [r.posto.nome, r.posto.rua].filter(Boolean).join(', ') : 'Sem posto informado', 400)[0], 45); dir(reais(r.valor), 550, 10, fb); y -= 12;
+      txt(`${r.vezes === 1 ? '1 vez' : `${r.vezes} vezes`}${r.porLitro ? `, média ${reais(r.porLitro)} por litro` : ''}`, 45, 9, fn, cinza); y -= 16;
+    }
+    y -= 12;
+  }
   novo(50); txt('Registros', 45, 12, fb); y -= 20;
   for (const x of [...s].sort((a, b) => a.data.localeCompare(b.data))) {
-    const l = quebrar(nomeServico(x), 280), sub = [TIPOS[x.tipo], x.km != null && x.km.toLocaleString('pt-BR') + ' km', x.oficina].filter(Boolean).join(' - ');
+    const l = quebrar(x.nome, 280), sub = [x.tipo, x.km != null && x.km.toLocaleString('pt-BR') + ' km', x.local, x.ab && x.obs].filter(Boolean).join(' - ');
     novo(l.length * 13 + 24);
     txt(dataBR(x.data), 45); dir(reais(x.valor), 550, 10, fb);
     for (const p of l) { txt(p, 115); y -= 13; }

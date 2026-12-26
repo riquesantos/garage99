@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import '@fontsource-variable/open-sans';
 import './globals.css';
 export const metadata: Metadata = {
   title: 'Garage 99', description: 'Manutenção do Civic 1999', robots: { index: false, follow: false },

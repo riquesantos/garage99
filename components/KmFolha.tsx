@@ -13,7 +13,7 @@ export default function KmFolha({ fechar }: { fechar: () => void }) {
     if (km == null) return setErro('Digite o km do painel.');
     if (!data || data > hoje) return setErro('Confira a data.');
     enviar(async () => {
-      const c = conflitoKm(pontosKm(e.leituras, e.servicos), data, km);
+      const c = conflitoKm(pontosKm(e), data, km);
       if (c && !await confirmar(`Em ${dataBR(c.data)} estava ${kmTxt(c.km)}. Salvar ${kmTxt(km)} mesmo assim?`, 'Salvar')) return;
       await agir({ acao: 'km', id, data, km });
       avisar('Km atualizado'); fechar();
