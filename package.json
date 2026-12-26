@@ -12,6 +12,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@fontsource-variable/open-sans": "^6.0.0",
     "next": "^16.5.3",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
